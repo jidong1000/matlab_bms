@@ -1,8 +1,10 @@
-# 电池一阶 RC 模型仿真、HPPC 参数辨识与 OCV–SOC 曲线
+# 电池等效电路、HPPC 参数辨识与 EKF SOC 估计
 
 [RC1.m](RC1/RC1.m) 用一阶 RC 等效电路模拟电池在放电脉冲下的端电压和荷电状态（SOC）。参数辨识提供 [classic_identity.m](identity/classic_identity.m) 和 [joint_identity.m](identity/joint_identity.m) 两个入口，分别使用断流恢复段拟合和放电段与恢复段联合拟合，辨识 25 °C HPPC 数据中的欧姆内阻 $R_0$、极化电阻 $R_1$ 和极化电容 $C_1$。[OCV_SOC.m](SOC/OCV_SOC.m) 从 Panasonic 18650PF 电芯的 25 °C C/20 放电试验中提取 OCV–SOC 曲线。
 
 HPPC（Hybrid Pulse Power Characterization，混合脉冲功率特性测试）通过短时充放电脉冲测量电池的电压响应。两个辨识脚本都用电流切换时的电压突变估计 $R_0$。经典方法从断流恢复曲线计算极化参数，联合方法以恢复段拟合结果为初值，再优化放电段和恢复段的端电压误差。
+
+[SOC_EKF.m](SOC/SOC_EKF.m) 使用一阶 RC 模型和扩展卡尔曼滤波（EKF）估计 25 °C 行车工况下的 SOC，并与安时积分参考比较。
 
 ## 运行方法
 
@@ -13,9 +15,12 @@ run(fullfile('RC1', 'RC1.m'))
 run(fullfile('identity', 'classic_identity.m'))
 run(fullfile('identity', 'joint_identity.m'))
 run(fullfile('SOC', 'OCV_SOC.m'))
+run(fullfile('SOC', 'SOC_EKF.m'))
 ```
 
 两个辨识脚本在文件中间定义了局部函数 `polarization_voltage`，需要 MATLAB R2024a 或更新版本。[MathWorks 局部函数文档](https://www.mathworks.com/help/matlab/matlab_prog/local-functions-in-scripts.html)
+
+`SOC_EKF.m` 当前默认回放 25 °C US06。运行前按本机数据位置检查脚本开头的 `raw_file`。回放 HWFTb 或 UDDS 时，将它改为对应工况的 MAT 文件。
 
 如需打开一阶 RC 的 Simulink 模型，在项目根目录运行以下命令。
 
@@ -27,7 +32,7 @@ open_system(fullfile('RC1', 'RC1_Simulink_Demo.slx'))
 | --- | --- |
 | [`RC1/`](RC1/) | 一阶 RC 仿真脚本、示例曲线和 Simulink 模型 |
 | [`identity/`](identity/) | 两种参数辨识脚本、共用的 [25 °C HPPC 数据](identity/HPPC_25C_full.csv) 及结果图 |
-| [`SOC/`](SOC/) | OCV–SOC 曲线提取脚本和示例图 |
+| [`SOC/`](SOC/) | OCV–SOC 曲线提取、EKF SOC 估计与三种工况的对比图 |
 | [`datasets/`](datasets/) | Panasonic 18650PF 原始试验数据，含 OCV–SOC 脚本读取的 25 °C C/20 放电 MAT 文件 |
 
 ## 一阶 RC 模型仿真
@@ -56,7 +61,7 @@ $$
 
 ## OCV–SOC 曲线
 
-`SOC/OCV_SOC.m` 读取 25 °C C/20 放电试验文件中的 `meas.Voltage` 和 `meas.Ah`，截取第 `7:1247` 条记录。脚本以该段的总放电量归一化 SOC，并以低 SOC 到高 SOC 的顺序绘制电压曲线。运行后，`SOC_list` 和 `OCV_list` 保存在 MATLAB 工作区中。
+`SOC/OCV_SOC.m` 读取 25 °C C/20 放电试验文件中的 `meas.Voltage` 和 `meas.Ah`，截取第 `7:1247` 条记录。脚本以该段的总放电量归一化 SOC，并以低 SOC 到高 SOC 的顺序绘制电压曲线。运行后，`SOC_list` 和 `OCV_list` 保存在 MATLAB 工作区中，并写入 [`OCV_SOC_25C_C20.mat`](SOC/OCV_SOC_25C_C20.mat) 供 EKF 读取。
 
 ![25 °C C/20 放电试验提取的 OCV–SOC 曲线](SOC/OCV_SOC.png)
 
@@ -158,6 +163,29 @@ $$
 联合脚本还用同一 CSV 中的另一段放电脉冲验证辨识参数。脚本以第 `99:101` 行的平均电压作为初始开路电压，回放第 `102:502` 行并单独输出测试段 RMSE。
 
 ![联合辨识参数在另一段放电脉冲上的端电压对比](identity/U_sim_joint_validation_25C_1p45A.png)
+
+## 25 °C 工况下的 EKF SOC 估计
+
+[SOC_EKF.m](SOC/SOC_EKF.m) 读取工况的时间、电流、端电压和累计安时量。[EKF.m](SOC/EKF.m) 以 SOC 和极化电压 $U_p$ 为状态，用实际采样间隔递推，并用实测端电压与预测端电压之差修正状态。当前初始 SOC 为 100%，初始极化电压为 0 V。三种工况统一使用单段 HPPC 联合辨识得到的固定参数 $R_0=23.6\,\mathrm{m\Omega}$、$R_1=17.086\,\mathrm{m\Omega}$、$C_1=59.6\,\mathrm{F}$，时间常数 $\tau_1=R_1C_1\approx1.02\,\mathrm{s}$。SOC 递推和 Ah 参考均采用 $2.9\,\mathrm{Ah}$。
+
+### 三种工况的基线结果
+
+以下数值使用原始 MAT 数据和当前 EKF 公式在 Python 中独立复算，覆盖各工况的全部记录，包含末尾静置段。SOC 误差以 Ah 参考为基准。开环端电压 RMSE 以 Ah 参考 SOC 查 OCV、用实测电流递推极化电压，再与实测端电压比较。
+
+| 25 °C 工况 | SOC 平均偏差（百分点） | SOC RMSE（百分点） | SOC 最大绝对误差（百分点） | 开环端电压 RMSE（mV） |
+| --- | ---: | ---: | ---: | ---: |
+| [HWFTb](SOC/SOC_EKF_HWFTb_25C.png) | −4.29 | 4.71 | 9.43 | 72.1 |
+| [UDDS](SOC/SOC_EKF_UDDS_25C.png) | −0.94 | 1.37 | 7.27 | 18.9 |
+| [US06](SOC/SOC_EKF_US06_25C.png) | −4.37 | 5.05 | 11.82 | 58.4 |
+
+纯电流积分与 Ah 参考的最大差异小于 0.15 个百分点。加入电压更新后，HWFTb 和 US06 的 SOC 持续偏低，UDDS 在低 SOC 段的误差也明显增大。即使用 Ah 参考 SOC 做开环回放，HWFTb 和 US06 的预测端电压仍平均偏高约 47 mV 和 42 mV。偏高的预测电压会在 EKF 更新中把 SOC 往下拉。HWFTb 断流后第 5 到第 120 秒，实测电压仍回升约 237 mV，说明现有约 1 s 的极化支路难以覆盖慢恢复过程。
+
+### 下一步按 SOC 辨识一阶 RC 参数
+
+1. 确认适用于工况数据的参考容量和 SOC 端点。当前 C/20 曲线按截取段的约 2.995 Ah 归一化，EKF 与 Ah 参考则使用 2.9 Ah。标定前统一三个环节的 SOC 定义。
+2. 用完整的 25 °C HPPC 数据按 SOC 标定点辨识 $R_0$、$R_1$ 和 $\tau_1$。从电流阶跃前后的电压变化估计 $R_0$，用多个倍率的放电脉冲和断流恢复段拟合 $R_1$ 和 $\tau_1$，重点覆盖 5%～20% SOC。
+3. 保留一阶 RC 和 EKF，在线按估计 SOC 在相邻标定点间插值。三种工况共用同一套参数表，并与上表的固定参数基线比较开环端电压 RMSE、SOC RMSE 和低于 15% SOC 的最大绝对误差。
+4. 如果分 SOC 的一阶 RC 模型仍无法同时拟合快压降和慢恢复，再增加第二个极化支路。模型验证后再根据电压创新调整 EKF 噪声协方差。
 
 ## 使用其他数据
 

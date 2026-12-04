@@ -17,6 +17,9 @@ SOC = 1 - discharge_Q / discharge_Q(end);
 
 SOC_list = flip(SOC);
 OCV_list = flip(C_20_V);
+dir = fileparts(mfilename('fullpath'));
+ocv_soc_file = fullfile(dir, 'OCV_SOC_25C_C20.mat');
+save(ocv_soc_file, "SOC_list", "OCV_list");
 
 plot(SOC_list * 100, OCV_list);
 xlabel("SOC(%)");
