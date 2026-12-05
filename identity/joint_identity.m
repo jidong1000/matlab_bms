@@ -130,3 +130,9 @@ plot(test_relative_time, test_V, "red");
 hold off;
 legend("fit", "measured", "Location","best");
 ylabel("端电压(V)");
+
+%% Export 25 C HPPC parameters for the Python 1RC model
+script_dir = fileparts(mfilename('fullpath'));
+output_dir = fullfile(script_dir, '..', '..', '..', 'BMS', 'transformer', 'Transformer-EKF', 'data');
+params_file = fullfile(output_dir, 'ECM_1RC_25C_HPPC.mat');
+save(params_file, 'R0', 'R1', 'C1', '-v7');
