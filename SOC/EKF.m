@@ -15,9 +15,9 @@ function [SOC_est, Ut_est] = EKF(delta_t, I, Ut, params, SOC_list, OCV_list, SOC
     slopes = diff(OCV_list(:)) ./ diff(SOC_list(:));
 
     % 状态协方差
-    P = [0.05 ^ 2, 0; 0, 0.02 ^ 2];
+    P = [0.02 ^ 2, 0; 0, 0.02 ^ 2];
     % 过程噪声协方差
-    Q = [1e-8, 0; 0, 1e-6];
+    Q = [1e-16, 0; 0, 1e-6];
     % 测量噪声方差
     R = 0.01 ^ 2;
 

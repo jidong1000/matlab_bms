@@ -1,5 +1,5 @@
 % EKF的任务是用能测到的电流和端电压，估计不能直接测得的SOC
-raw_file = fullfile("D:\project\matlab_project\BMS\datasets\Panasonic 18650PF Data\Panasonic 18650PF Data\25degC\Drive cycles\03-20-17_01.43 25degC_US06_Pan18650PF.mat");
+raw_file = fullfile("D:\project\matlab_project\BMS\datasets\Panasonic 18650PF Data\Panasonic 18650PF Data\25degC\Drive cycles\03-21-17_00.29 25degC_UDDS_Pan18650PF.mat");
 raw_data = load(raw_file, "meas");
 soc_path = fileparts(mfilename('fullpath'));
 data = load(fullfile(soc_path, 'OCV_SOC_25C_C20.mat'), 'SOC_list', 'OCV_list');
@@ -10,12 +10,12 @@ I = -raw_data.meas.Current;
 
 delta_t = diff(time);
 params = [0.0236, 0.017086, 59.6, 2.9];
-SOC_0 = 1.0;
-
+SOC_0 = 0.95;
+SOC_ref_0 = 1.0;
 [SOC_est, Ut_est] = EKF(delta_t, I, Ut, params, data.SOC_list, data.OCV_list, SOC_0);
 
 Ah = raw_data.meas.Ah;
-SOC_ref = SOC_0 + (Ah - Ah(1)) / params(4);
+SOC_ref = SOC_ref_0 + (Ah - Ah(1)) / params(4);
 
 %% 画图
 figure
