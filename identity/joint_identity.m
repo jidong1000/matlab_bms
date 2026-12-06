@@ -14,7 +14,7 @@ function U_p = polarization_voltage(I, Delta_t, R1, tau)
         U_p(k + 1) = alpha(k) * U_p(k) + (1 - alpha(k)) * R1 * I(k);
     end
 end
-%% 辨识R0参数
+%% 由脉冲的接通和断开电流阶跃估算 R0
 R0_id = [1944, 2045];
 R0_TMP = zeros(size(R0_id));
 for i = 1:length(R0_id) 
@@ -23,7 +23,7 @@ end
 R0 = mean(R0_TMP);
 fprintf("R0 = %.4f\n", R0);
 
-%% 用断流后的电压估算 B 和极化参数初值
+%% 用断流恢复模型估算电压基线 B 和联合拟合的初值
 pulse_rows = 1945:2045;
 rest_rows = 2046:2345;
 t_off = time(rest_rows(1));
@@ -33,14 +33,15 @@ rest_voltage = V(rest_rows);
 
 % 参数 params = [B, A, log(tau)]，用 exp(params(3)) 保证 tau 为正。
 voltage_model = @(params) params(1) - params(2) * exp(-s / exp(params(3)));
+% 初始化阶段的目标：最小化恢复段电压残差平方和（SSE）。
 loss = @(trial) sum((rest_voltage - voltage_model(trial)) .^ 2);
-% 最小二乘法的初值
+% 恢复段拟合的参数初值
 p0 = [rest_voltage(end), rest_voltage(end) - rest_voltage(1), log(5)];
 options = optimset('TolX', 1e-9, 'TolFun', 1e-12);
-% 进行迭代辨识
+% 用 fminsearch 的 Nelder–Mead 单纯形法拟合 B、A 和 log(tau)。
 p_fit = fminsearch(loss, p0, options);
 
-% 初始OCV
+% 恢复模型的渐近电压，作为下一阶段的固定基线 B。
 B = p_fit(1);
 % 断流初始极化电压
 A = p_fit(2);
@@ -51,7 +52,7 @@ Tp = t_off - time(pulse_rows(1));
 % 断流后，欧姆内阻压降消失
 R1_initial = A / (Ip * (1 - exp(-Tp / tau_initial)));
 
-%% 联合放电段和断流恢复段辨识R1和C1
+%% 联合拟合放电段和恢复段，辨识 R1 和 tau 后计算 C1
 replay_rows = (pulse_rows(1) - 3:rest_rows(end)).';
 % 合并时间、电流和电压都相同的相邻记录，避免重复计入拟合误差。
 keep = [true; diff(time(replay_rows)) ~= 0 | ...
@@ -66,15 +67,16 @@ relative_time = t_k - time(pulse_rows(1));
 % 对处理后的记录进行分类，按照行号
 pulse_mask = ismember(replay_rows, pulse_rows);
 rest_mask = ismember(replay_rows, rest_rows);
-% 计算两个阶段的权重
+% 每段按自身样本数归一化，两段权重各自合计为 1；脉冲前样本只用于递推。
 weights = zeros(size(V_k));
 weights(pulse_mask) = 1 / nnz(pulse_mask);
 weights(rest_mask) = 1 / nnz(rest_mask);
 
-% 联合放电和静置两个阶段对R1和C1进行辨识
+% 联合拟合阶段固定 B 和 R0，按实测电流递推极化电压。
 base_voltage = B - I_k * R0;
-% 损失函数
+% 加权非线性最小二乘目标：放电段电压 MSE 与恢复段电压 MSE 相加。
 joint_loss = @(trial) sum(weights .* (base_voltage - polarization_voltage(I_k, Delta_t, exp(trial(1)), exp(trial(2))) - V_k).^2);
+% 用 fminsearch 的 Nelder–Mead 单纯形法搜索 log(R1) 和 log(tau)。
 joint_fit = fminsearch(joint_loss, log([R1_initial, tau_initial]), options);
 R1 = exp(joint_fit(1));
 tau = exp(joint_fit(2));

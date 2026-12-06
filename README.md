@@ -80,7 +80,19 @@ run(fullfile('SOC', 'SOC_EKF.m'))
 ## 模型与参数来源
 
 - [OCV–SOC 标定](SOC/OCV_SOC.m) 从 25 °C C/20 放电试验提取 OCV–SOC 曲线，生成 [EKF 读取的标定表](SOC/OCV_SOC_25C_C20.mat)。
-- [经典 HPPC 辨识](identity/classic_identity.m) 用断流恢复曲线拟合极化参数。[联合 HPPC 辨识](identity/joint_identity.m) 用放电脉冲和恢复段联合拟合。本项目采用联合辨识得到的一组参数。[25 °C HPPC 原始数据](identity/HPPC_25C_full.csv)
 - [RC 仿真](RC1/RC1.m) 演示放电脉冲下的一阶 RC 模型。[Simulink 模型](RC1/RC1_Simulink_Demo.slx)
 
 ![25 °C C/20 放电试验提取的 OCV–SOC 曲线](SOC/OCV_SOC.png)
+
+### 一阶 RC 参数辨识
+
+两种方法都使用 [25 °C HPPC 数据](identity/HPPC_25C_full.csv)。先在放电脉冲的接通和断开边沿分别计算 `|ΔV/ΔI|`，取两次估计的平均值作为 `R0`。
+
+| 方法 | 拟合目标 | 参数如何得到 |
+| --- | --- | --- |
+| [经典法](identity/classic_identity.m) | 最小化断流恢复段的电压残差平方和（SSE） | 拟合指数恢复曲线，得到时间常数 `τ` 和断流时的极化幅值，再结合脉冲电流和时长反算 `R1`，最后计算 `C1 = τ/R1`。 |
+| [联合法](identity/joint_identity.m) | 最小化放电段和恢复段的电压 MSE 之和。两段各按自己的样本数取均值，避免样本较多的一段主导拟合。 | 先拟合恢复段，取得电压基线 `B` 和极化参数初值；再固定 `B`、`R0`，用实测电流递推极化电压，联合拟合 `R1` 和 `τ` 后计算 `C1 = τ/R1`。 |
+
+**拟合目标和求解算法是两回事。** 经典法的目标是非线性最小二乘，联合法的两段 MSE 之和等价于按段加权的非线性最小二乘。脚本把这些标量目标传给 MATLAB 的 [`fminsearch`](https://www.mathworks.com/help/matlab/ref/fminsearch.html)，用 Nelder–Mead 单纯形法做无导数搜索。`fminsearch` 是通用优化函数，并非专用的最小二乘求解器。
+
+本项目的 EKF 使用联合法辨识得到的一组固定参数。联合辨识脚本还用另一段未参与拟合的脉冲检验端电压预测。

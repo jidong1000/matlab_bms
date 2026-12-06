@@ -14,7 +14,7 @@ function U_p = polarization_voltage(I, Delta_t, R1, tau)
         U_p(k + 1) = alpha(k) * U_p(k) + (1 - alpha(k)) * R1 * I(k);
     end
 end
-%% 辨识R0参数
+%% 由脉冲的接通和断开电流阶跃估算 R0
 R0_id = [1944, 2045];
 R0_TMP = zeros(size(R0_id));
 for i = 1:length(R0_id) 
@@ -23,7 +23,7 @@ end
 R0 = mean(R0_TMP);
 fprintf("R0 = %.4f\n", R0);
 
-%% 用断流恢复段最小二乘辨识
+%% 拟合断流恢复曲线，再反算 R1 和 C1
 pulse_rows = 1945:2045;
 rest_rows = 2046:2345;
 
@@ -39,22 +39,22 @@ v_ref = vr(end);
 y = 1000 * (vr - v_ref);
 A0 = max(y(end) - y(1), 0.001);
 tau0 = (tr(end) - tr(1)) / 3;
-% 构建模型
-% p(1):V_infinity
-% p(2):A
-% p(3):tau
+% 恢复模型：V(t) = V_infinity - A * exp(-t / tau)。
+% p(1) 是相对于 v_ref 的基线偏移（mV），p(2) 是 log(A 的 mV 数值)，p(3) 是 log(tau 的秒数值)。
 model = @(p) p(1) - exp(p(2)) .* exp(-tr / exp(p(3)));
-% 损失函数
+% 拟合目标：最小化恢复段电压残差平方和（SSE），属于非线性最小二乘问题。
 loss = @(p) sum((y - model(p)) .^2);
-% 初值
+% 求解器的参数初值
 p0 = [0, log(A0), log(tau0)];
 opts = optimset('Display', 'off', 'TolX', 1e-8, 'TolFun', 1e-8);
+% fminsearch 用 Nelder–Mead 单纯形法做无导数搜索。
 params = fminsearch(loss, p0, opts);
 
 V_infinity = v_ref + params(1) / 1000;
 A = exp(params(2)) / 1000;
 tau = exp(params(3));
 
+% 由脉冲末的极化幅值反算 R1，再用 tau = R1 * C1 求 C1。
 R1 = A / (Ip * (-expm1(-Tp / tau)));
 C1 = tau / R1;
 fprintf("A:%.6f, tau:%.6f, R1:%.6f, C1:%.6f\n", A, tau, R1, C1);
