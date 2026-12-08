@@ -1,4 +1,4 @@
-function [SOC_est, Ut_est] = EKF(delta_t, I, Ut, params, SOC_list, OCV_list, SOC_0)
+function [SOC_est, debug] = EKF(delta_t, I, Ut, params, SOC_list, OCV_list, SOC_0)
     SOC_est = zeros(size(I));
     Up_est = zeros(size(I));
     Ut_est = zeros(size(I));
