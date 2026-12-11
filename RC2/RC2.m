@@ -92,10 +92,10 @@ disp(results);
 param_names = {'R0', 'R1', 'R2', 'C1', 'C2'};
 params = results{:, param_names};
 valid = isfinite(results.soc) & all(isfinite(params) & params > 0, 2);
-soc_table = results(valid, [{'soc'}, param_names]);
-soc_table = sortrows(soc_table, 'soc');
-soc_table_path = fullfile(file_path, 'soc_table.mat');
-save(soc_table_path, 'soc_table');
+params_table = results(valid, [{'soc'}, param_names]);
+params_table = sortrows(params_table, 'soc');
+params_table_path = fullfile(file_path, 'params_table.mat');
+save(params_table_path, 'params_table');
 %% 画图
 % 利用辨识参数重建端电压
 k_fit = 6;
