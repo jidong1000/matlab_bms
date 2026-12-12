@@ -15,8 +15,8 @@
 $$
 F_{\mathrm{简化}} =
 \begin{bmatrix}
-1 & 0 & 0 \\
-0 & \alpha_1 & 0 \\
+1 & 0 & 0 \cr
+0 & \alpha_1 & 0 \cr
 0 & 0 & \alpha_2
 \end{bmatrix},
 \qquad
@@ -73,31 +73,42 @@ $$
 **1. 从上一拍推进到本拍。** 用上一拍修正后的 $s_k$ 查 [RC 参数表](RC2/params_table.mat)。在表格节点先算 $\tau_j=R_j C_j$，再对电阻和时间常数分别线性插值。对支路 $j=1,2$，用上一拍电流 $I_k$ 和实际采样间隔 $\Delta t_k$（秒）预测：
 
 $$
-\begin{aligned}
-s_{k+1}^- &= s_k - \frac{I_k\Delta t_k}{3600\,C_{\mathrm{Ah}}},\\
-\alpha_j &= \exp(-\Delta t_k/\tau_j),\\
-U_{pj,k+1}^- &= \alpha_j U_{pj,k} + (1-\alpha_j)R_j I_k .
-\end{aligned}
+s_{k+1}^- = s_k - \frac{I_k\Delta t_k}{3600\,C_{\mathrm{Ah}}}
+$$
+
+$$
+\alpha_j = \exp(-\Delta t_k/\tau_j), \qquad
+U_{pj,k+1}^- = \alpha_j U_{pj,k} + (1-\alpha_j)R_j I_k .
 $$
 
 **2. 计算状态转移雅可比 F。** 撇号表示对 SOC 求导。$g_j$ 表示上一拍 SOC 变化对本拍预测极化电压的影响，第一项来自时间常数的变化，第二项来自支路电阻的变化。这里所有 RC 参数和斜率均取自 $s_k$ 所在区间。[状态预测与 F](RC2/EKF_2RC.m#L42)
 
 $$
-\begin{aligned}
-\alpha'_j &= \alpha_j\frac{\Delta t_k}{\tau_j^2}\tau'_j,\\
-g_j &= (U_{pj,k}-I_kR_j)\alpha'_j+(1-\alpha_j)I_kR'_j,\\
-F &= \begin{bmatrix}1&0&0\\g_1&\alpha_1&0\\g_2&0&\alpha_2\end{bmatrix},
+\alpha'_j = \alpha_j\frac{\Delta t_k}{\tau_j^2}\tau'_j
+$$
+
+$$
+g_j = (U_{pj,k}-I_kR_j)\alpha'_j+(1-\alpha_j)I_kR'_j
+$$
+
+$$
+F =
+\begin{bmatrix}
+1 & 0 & 0 \cr
+g_1 & \alpha_1 & 0 \cr
+g_2 & 0 & \alpha_2
+\end{bmatrix},
 \qquad P^- = F P_k F^T + Q .
-\end{aligned}
 $$
 
 **3. 预测端电压并计算观测雅可比 H。** 用本拍预测 SOC $s^-=s_{k+1}^-$ 查 [OCV 曲线](SOC/OCV_SOC_25C_C20.mat) 和 $R_0$，用本拍电流 $I_{k+1}$ 计算欧姆压降。对本拍 SOC 求偏导时固定两路预测极化电压。上一拍 SOC 对它们的影响已经计入 $F$。[端电压预测与 H](RC2/EKF_2RC.m#L74)
 
 $$
-\begin{aligned}
-U_{t,k+1}^- &= \mathrm{OCV}(s^-)-I_{k+1}R_0(s^-)-U_{p1,k+1}^- -U_{p2,k+1}^-,\\
-H &= \begin{bmatrix}\mathrm{OCV}'(s^-)-I_{k+1}R'_0(s^-) & -1 & -1\end{bmatrix}.
-\end{aligned}
+U_{t,k+1}^- = \mathrm{OCV}(s^-)-I_{k+1}R_0(s^-)-U_{p1,k+1}^- -U_{p2,k+1}^-
+$$
+
+$$
+H = \begin{bmatrix}\mathrm{OCV}'(s^-)-I_{k+1}R'_0(s^-) & -1 & -1\end{bmatrix}.
 $$
 
 **4. 用端电压残差修正三个状态。** 令 $r=U_{t,k+1}-U_{t,k+1}^-$，$I_3$ 为三阶单位矩阵。增益的第一项决定 SOC 的修正量 $K_1r$。[测量更新](RC2/EKF_2RC.m#L86)
