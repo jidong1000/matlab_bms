@@ -1,8 +1,55 @@
 # 电池 RC 模型参数辨识与 SOC 估计
 
-本项目使用 Panasonic 18650PF 电芯的 25 °C HPPC 试验数据辨识一阶和二阶 RC 模型参数。[二阶 RC 参数辨识](#二阶-rc-参数辨识)已完成逐脉冲拟合、SOC 参数查表生成和端电压重建。现有扩展卡尔曼滤波（EKF）使用一阶 RC 模型和一组固定参数，在 25 °C 的 US06、HWFTb 和 UDDS 三种实测行车工况下，用安时积分参考评价 SOC 估计误差。
+本项目使用 Panasonic 18650PF 电芯的 25 °C HPPC 试验数据辨识一阶和二阶 RC 模型参数，并使用扩展卡尔曼滤波（EKF）估计荷电状态（SOC）。一阶 EKF 使用固定参数，二阶 EKF 按 SOC 查表更新模型参数。[二阶 EKF 回放结果](#二阶-rc-ekf-驾驶工况回放)覆盖 25 °C 的 US06、HWFTb 和 UDDS 三种实测驾驶工况。
 
-## EKF 工作原理
+## 二阶 RC EKF 驾驶工况回放
+
+[EKF_2RC.m](RC2/EKF_2RC.m) 的三个状态是 SOC、快支路极化电压和慢支路极化电压。每个采样点先用上一拍修正后的 SOC 对 `R1`、`R2`、`τ1`、`τ2` 做线性插值，再根据上一拍电流和实际采样间隔预测三个状态。随后根据预测 SOC 查 OCV 和 `R0`，减去当前采样点的欧姆压降以及两条支路的极化电压，得到端电压预测值。滤波器用实测端电压与预测值的残差修正三个状态。RC 参数查表超界时取最近端点。
+
+### 25 °C 回放设置与指标
+
+MATLAB R2025a 使用原始 MAT 文件全程回放，指标包含第一个采样点和末尾静置段。三种工况均沿用 `evaluate.m` 的配置，初始 SOC 为 80%，两条支路的初始极化电压为 0 V，容量为 2.9 Ah。安时积分参考由数据中的累计容量 `Ah` 计算为 `1 + Ah / 2.9`，仅用于评估。滤波参数为 `P = diag([0.07^2, 0.02^2, 0.02^2])`、`Q = diag([4e-10, 1.5e-6, 8e-7])` 和 `R = 0.01^2`。下文一阶 EKF 的初始 SOC 为 95%，两组结果的初始条件不同。
+
+| 工况 | 样本数 | SOC MAE（百分点） | SOC RMSE（百分点） | 末点 SOC 误差（百分点） |
+| --- | ---: | ---: | ---: | ---: |
+| US06 | 48,061 | 0.245 | 0.315 | +0.019 |
+| HWFTb | 75,811 | 1.048 | 1.161 | −2.150 |
+| UDDS | 224,187 | 0.300 | 0.348 | +0.016 |
+
+HWFTb 的全程 RMSE 最大，末点 SOC 仍比参考值低 2.150 个百分点。US06 和 UDDS 的末点误差均小于 0.02 个百分点。
+
+### SOC 曲线与误差
+
+每张图的上半部分为估计和参考 SOC，下半部分为估计值减参考值。误差轴在 ±2 个百分点内采用线性刻度，超出后使用对称对数刻度，以同时显示初始偏差和后续误差。
+
+![US06 25 °C 的 2RC EKF SOC 估计、安时积分参考及误差](RC2/imgs/EKF_2RC_US06_25C.png)
+
+![HWFTb 25 °C 的 2RC EKF SOC 估计、安时积分参考及误差](RC2/imgs/EKF_2RC_HWFTb_25C.png)
+
+![UDDS 25 °C 的 2RC EKF SOC 估计、安时积分参考及误差](RC2/imgs/EKF_2RC_UDDS_25C.png)
+
+### 在 MATLAB 中复现
+
+从项目根目录运行以下代码，将 `cycle` 改为 `US06`、`HWFTb` 或 `UDDS`。`e` 为估计 SOC 减安时积分参考 SOC，以百分点计。
+
+```matlab
+addpath('RC2');
+cycle = 'US06';
+dataDir = fullfile('datasets', 'Panasonic 18650PF Data', ...
+    'Panasonic 18650PF Data', '25degC', 'Drive cycles');
+f = dir(fullfile(dataDir, ['*25degC_' cycle '_*.mat']));
+raw = load(fullfile(f.folder, f.name), 'meas');
+ocv = load(fullfile('SOC', 'OCV_SOC_25C_C20.mat'));
+m = raw.meas;
+socRef = 1 + m.Ah(:) / 2.9;
+socEst = EKF_2RC(diff(m.Time(:)), -m.Current(:), m.Voltage(:), ...
+    2.9, ocv.SOC_list, ocv.OCV_list, 0.80);
+e = 100 * (socEst - socRef);
+fprintf('N=%d, MAE=%.3f, RMSE=%.3f, End=%.3f pp\n', ...
+    numel(e), mean(abs(e)), sqrt(mean(e.^2)), e(end));
+```
+
+## 一阶 RC EKF 工作原理
 
 [EKF.m](SOC/EKF.m) 的两个状态是荷电状态（SOC）和极化电压 `Up`。[SOC_EKF.m](SOC/SOC_EKF.m) 将实测电流、端电压和采样间隔传给滤波器，代码约定放电电流为正。滤波器先给出初始 SOC 和 `Up`，再从第二个采样点开始重复下面三个步骤。
 
@@ -95,7 +142,7 @@ run(fullfile('SOC', 'SOC_EKF.m'))
 
 **拟合目标和求解算法是两回事。** 经典法的目标是非线性最小二乘，联合法的两段 MSE 之和等价于按段加权的非线性最小二乘。脚本把这些标量目标传给 MATLAB 的 [`fminsearch`](https://www.mathworks.com/help/matlab/ref/fminsearch.html)，用 Nelder–Mead 单纯形法做无导数搜索。`fminsearch` 是通用优化函数，并非专用的最小二乘求解器。
 
-本项目的 EKF 使用联合法辨识得到的一组固定参数。联合辨识脚本还用另一段未参与拟合的脉冲检验端电压预测。
+一阶 RC EKF 使用联合法辨识得到的一组固定参数。联合辨识脚本还用另一段未参与拟合的脉冲检验端电压预测。
 
 ## 二阶 RC 参数辨识
 
@@ -140,4 +187,4 @@ run(fullfile('RC2', 'RC2.m'))
 
 该图来自早期回放，当时先对 `R`、`C` 分别插值，再计算时间常数 `τ = R*C`，得到 RMSE **14.403 mV**、最大绝对误差 **184.787 mV**。上表的 UDDS 数值来自更新后的实现，先在参数表各 SOC 点计算时间常数，再直接对时间常数插值。
 
-在 MATLAB 中复跑 2RC 时，将 `RC2/evaluate.m` 中的 `data_path` 指向 `25degC/Drive cycles` 目录下相应的 MAT 文件，然后从项目根目录运行 `run(fullfile('RC2', 'evaluate.m'))`。脚本输出全程 RMSE、最大绝对误差以及端电压与残差曲线。
+开环回放逻辑位于 [evaluate.m](RC2/evaluate.m) 的局部函数 `RC2_evaluate` 中。该脚本当前的入口调用 `RC2_EKF_evaluate`，输出闭环 SOC 指标和曲线。
