@@ -1,7 +1,7 @@
 %% 初始化
 file_path = fileparts(mfilename("fullpath"));
 root_path = fileparts(file_path);
-data_path = fullfile("D:\project\matlab_project\BMS\datasets\Panasonic 18650PF Data\Panasonic 18650PF Data\25degC\Drive cycles\03-20-17_05.56 25degC_HWFTa_Pan18650PF.mat");
+data_path = fullfile("D:\project\matlab_project\BMS\datasets\Panasonic 18650PF Data\Panasonic 18650PF Data\25degC\Drive cycles\03-20-17_01.43 25degC_US06_Pan18650PF.mat");
 ocv_soc_path = fullfile(root_path, 'SOC', 'OCV_SOC_25C_C20.mat');
 raw_data = load(data_path, "meas");
 params_data = load(fullfile(file_path, 'params_table.mat'), 'params_table');
