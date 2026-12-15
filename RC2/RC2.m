@@ -15,6 +15,7 @@ Q = 2.9;
 [start_pulse_idx, end_pulse_idx, start_rest_idx, end_rest_idx] = find_pulse(time, I);
 R0 = nan(size(start_pulse_idx));
 N = numel(start_pulse_idx);
+Ip_list = nan(N, 1);
 fit_params = nan(N, 5);
 soc = 1 - Ah(start_pulse_idx - 1) / Q;
 for i = 1:N
@@ -46,6 +47,7 @@ for i = 1:N
     Tp = time(start_rest_idx(i)) - time(start_pulse_idx(i));
     % 放电电流
     Ip = median(I(start_pulse_idx(i):end_pulse_idx(i)));
+    Ip_list(i) = Ip;
     % 有采样断点的数据排除
     maxGap = 100;
     gapIdx = find(diff(time(idx)) > maxGap, 1, 'first');
@@ -87,11 +89,14 @@ for i = 1:N
     end
     fit_params(i, :) = [R1, R2, C1, C2, B];
 end
-results = array2table([(1:N)', R0(:), fit_params, soc(:)], 'VariableNames',{'Pulse', 'R0', 'R1', 'R2', 'C1', 'C2', 'B', 'soc'});
+results = array2table([(1:N)', R0(:), fit_params, soc(:), Ip_list], 'VariableNames',{'Pulse', 'R0', 'R1', 'R2', 'C1', 'C2', 'B', 'soc', 'Ip'});
 disp(results);
+I_target = 1 * Q;
+I_tol = 0.05;
+
 param_names = {'R0', 'R1', 'R2', 'C1', 'C2'};
 params = results{:, param_names};
-valid = isfinite(results.soc) & all(isfinite(params) & params > 0, 2);
+valid = abs(results.Ip - I_target) <= I_tol & isfinite(results.soc) & all(isfinite(params) & params > 0, 2);
 params_table = results(valid, [{'soc'}, param_names]);
 params_table = sortrows(params_table, 'soc');
 params_table_path = fullfile(file_path, 'params_table.mat');

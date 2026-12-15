@@ -33,11 +33,11 @@ function soc_est = EKF_2RC(delta_t, I, Ut, capacity_Ah, SOC_list, OCV_list, soc_
     ocv_soc_slopes = diff(OCV_list(:)) ./ diff(SOC_list(:));
 
     % 状态估计误差协方差
-    P = diag([0.0626 ^ 2, 0.00213 ^ 2, 0.00185 ^ 2]);
+    P = diag([0.0431 ^ 2, 0.000281 ^ 2, 0.000652 ^ 2]);
     % 过程噪声协方差
-    Q = diag([2.81e-12, 4.24e-7, 3.27e-9]);
+    Q = diag([6.96e-14, 9.93e-6, 1.31e-7]);
     % 测量噪声方差
-    R = 0.04 ^ 2;
+    R = 0.00615 ^ 2;
 
     for i = 2:numel(I)   
         % 获得参数，用上一拍修正后的soc预测当前拍
